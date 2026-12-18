@@ -1,0 +1,10 @@
+{
+  "desc": "神·综合音源 MusicFree 插件（自动更新）",
+  "plugins": [
+    {
+      "name": "神·综合音源",
+      "url": "https://raw.githubusercontent.com/165fzs/shen-zonghe-musicfree/main/shen_zonghe.js",
+      "version": "1.0.1"
+    }
+  ]
+}
