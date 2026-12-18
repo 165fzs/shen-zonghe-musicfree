@@ -1,32 +1,26 @@
-# 神·综合音源（MusicFree 插件 v2.1.1）
+# 神·综合音源（MusicFree 插件 v2.2.0）
 
 10 源聚合：酷我、QQ音乐、网易云、酷狗、咪咕、歌曲宝、5sing、哔哩哔哩、开心汽水、猫耳FM。
 
 ## 来源显示
 
-每条搜索结果的专辑列会带「神·来源」前缀，如 `神·酷我 · 叶惠美`、`神·哔哩哔哩 · ...`；平台列仍保留「神·综合音源」，用于 MusicFree 正确找到本插件播放。
+每条搜索结果的专辑列最前面会写「神·来源」，例如 `神·酷我 · 叶惠美`、`神·网易云 · 七里香`、`神·哔哩哔哩 · BV...`。
 
-## 来源开关
+平台列保持「神·综合音源」，用于 MusicFree 找到本插件播放。
 
-MusicFree → 插件管理 → 神·综合音源 → 插件变量 →「启用音源开关」：
+## 来源开关（数字）
 
-- 留空：启用全部 10 个源
-- 只搜一个源：填来源名，例如 `酷我`、`哔哩哔哩`、`开心汽水`
-- 多个源：用逗号分隔，例如 `酷我,网易云,5sing`
-- 全部关闭：填 `关闭`（不发起任何搜索请求，不占资源）
+MusicFree → 插件管理 → 神·综合音源 → 插件变量 → 「启用音源开关（数字编号）」：
 
-可选来源名：酷我、QQ音乐、网易云、酷狗、咪咕、歌曲宝、5sing、哔哩哔哩、开心汽水、猫耳FM。
+编号：1 酷我 / 2 QQ音乐 / 3 网易云 / 4 酷狗 / 5 咪咕 / 6 歌曲宝 / 7 5sing / 8 哔哩哔哩 / 9 开心汽水 / 10 猫耳FM
 
-## 安装
+- 留空：全部 10 个源
+- 填 `3`：只搜网易云
+- 填 `1,3,8` 或 `1-3`：搜这些编号对应的源
+- 填 `0` 或 `关闭`：全部停用，不联网不占资源
 
-MusicFree → 插件管理 → 从网络安装，填入：
+## 安装 / 镜像 / 更新
 
-`https://raw.githubusercontent.com/165fzs/shen-zonghe-musicfree/main/shen_zonghe.js`
-
-## 镜像地址（国内更稳）
-
-`https://cdn.jsdelivr.net/gh/165fzs/shen-zonghe-musicfree@main/shen_zonghe.js`
-
-## 更新
-
-插件内已写入 `srcUrl` 指向 raw 地址。云端更新并推送后，在 MusicFree 插件管理点「更新」/「检查更新」即可同步新版。
+- 安装：`https://raw.githubusercontent.com/165fzs/shen-zonghe-musicfree/main/shen_zonghe.js`
+- 镜像：`https://cdn.jsdelivr.net/gh/165fzs/shen-zonghe-musicfree@main/shen_zonghe.js`
+- 插件内 `srcUrl` 指向 raw 地址；MusicFree 插件管理点「更新」/「检查更新」同步新版。

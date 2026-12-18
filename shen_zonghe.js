@@ -5300,7 +5300,7 @@ module.exports = {
     }
   };
 
-  module.exports.description = "神·综合音源（7源聚合）\n\n聚合 酷我·QQ·网易云·酷狗·咪咕 + 歌曲宝 + 5sing。\n搜索结果混排去重；播放失败自动跨源换歌名匹配、找完整版和不同音质（standard/high/low）。\n\n说明：只抓公开可访问的搜索结果，不能保证 100% 所有歌都能播；VIP/版权下架或无公开音源的曲目仍可能失败。";
+  module.exports.description = "神·超级综合音源（10源聚合 v2.2.0）\n\n聚合 酷我·QQ音乐·网易云·酷狗·咪咕·歌曲宝·5sing·哔哩哔哩·开心汽水·猫耳FM。\n每条结果的专辑列最前面会写「神·来源」，如 神·酷我、神·网易云、神·哔哩哔哩。\n\n来源开关：在插件变量「启用音源开关（数字编号）」里留空=全部；填数字 1-10 只搜对应源（1酷我 2QQ音乐 3网易云 4酷狗 5咪咕 6歌曲宝 7 5sing 8哔哩哔哩 9开心汽水 10猫耳FM）；多个用逗号；填 0 或 关闭=全部停用不联网。\n\n说明：只抓公开可访问的搜索结果，不能保证 100% 所有歌都能播；VIP/版权下架或无公开音源的曲目仍可能失败。";
   module.exports.author = "豆包为神定制";
 })();
 
@@ -5597,6 +5597,7 @@ var __SOURCE_DEFS = {
 function __normSourceToken(s){
   return String(s||"").toLowerCase().replace(/\s+/g,"").replace(/[（(].*?[）)]/g,"");
 }
+var __SOURCE_ORDER = ["kw","tx","wy","kg","mg","gb","5s","bl","qs","me"];
 function __getEnabledSourceKeys(){
   var raw = "";
   try {
@@ -5606,24 +5607,37 @@ function __getEnabledSourceKeys(){
     }
   } catch(e) {}
   if (!raw) return null;
-  var plain = __normSourceToken(raw);
-  if (/^(关闭|全关|停用|关|off|none|no|false|0)$/.test(plain)) return [];
-  var tokens = plain.split(/[,，、;；|/]+/).filter(Boolean);
-  var set = {};
+  var rawLower = String(raw).toLowerCase().replace(/[（(].*?[）)]/g, "").trim();
+  if (/^(0|关闭|全关|停用|关|off|none|no|false)$/.test(rawLower.replace(/\s+/g, ""))) return [];
+  var tokens = rawLower.split(/[\s,，、;；|/]+/).filter(Boolean);
+  var set = {}, any = false;
   tokens.forEach(function(tok){
+    tok = String(tok || "").trim();
     if (!tok) return;
+    var rm = tok.match(/^(\d+)\s*[-~到]\s*(\d+)$/);
+    if (rm) {
+      var a = parseInt(rm[1], 10), b = parseInt(rm[2], 10);
+      if (a > b) { var t = a; a = b; b = t; }
+      for (var nn = Math.max(1, a); nn <= Math.min(10, b); nn++) { set[__SOURCE_ORDER[nn - 1]] = true; any = true; }
+      return;
+    }
+    if (/^\d+$/.test(tok)) {
+      var num = parseInt(tok, 10);
+      if (num >= 1 && num <= 10) { set[__SOURCE_ORDER[num - 1]] = true; any = true; }
+      return;
+    }
     var hit = false;
     for (var k in __SOURCE_DEFS) {
       var aliases = __SOURCE_DEFS[k].aliases;
-      for (var i=0;i<aliases.length;i++) {
-        var a = __normSourceToken(aliases[i]);
-        if (a && (tok === a || tok.indexOf(a) >= 0 || a.indexOf(tok) >= 0 && tok.length >= 2)) { set[k] = true; hit = true; break; }
+      for (var i = 0; i < aliases.length; i++) {
+        var a2 = __normSourceToken(aliases[i]);
+        if (a2 && (tok === a2 || tok.indexOf(a2) >= 0 || (a2.indexOf(tok) >= 0 && tok.length >= 2))) { set[k] = true; hit = true; any = true; break; }
       }
       if (hit) break;
     }
   });
-  var keys = Object.keys(set);
-  return keys.length ? keys : null;
+  if (!any) return null;
+  return Object.keys(set);
 }
 function __baseKeysAllowed(enabled){
   if (enabled === null) return null;
@@ -5668,10 +5682,10 @@ function __tagItem(item){
 module.exports.userVariables = [
   {
     key: "enabled_sources",
-    name: "启用音源开关",
-    hint: "留空=全部10源；只搜一个就填名字（如 酷我）；多个用逗号；填 关闭=全部停用不联网。可选：酷我,QQ音乐,网易云,酷狗,咪咕,歌曲宝,5sing,哔哩哔哩,开心汽水,猫耳FM"
+    name: "启用音源开关（数字编号）",
+    hint: "留空=全部10源；填编号：1酷我 2QQ音乐 3网易云 4酷狗 5咪咕 6歌曲宝 7 5sing 8哔哩哔哩 9开心汽水 10猫耳FM；多个用逗号(如 1,3，也支持 1-3)；填 0 或 关闭 = 全部停用不联网"
   }
 ];
-module.exports.version = "2.1.1";
+module.exports.version = "2.2.0";
 module.exports.description = "神·超级综合音源（10源聚合 v2.1.1）\n\n聚合 酷我·QQ音乐·网易云·酷狗·咪咕·歌曲宝·5sing·哔哩哔哩·开心汽水·猫耳FM。\n每条结果的专辑列前缀会写出来源（如 神·酷我、神·网易云、神·哔哩哔哩）。\n\n来源开关：在插件变量设置里的「启用音源开关」留空=全部；填单个来源名只搜该源；逗号分隔可多选；填 关闭 全部停用不占资源。\n\n说明：只抓公开可访问的搜索结果，不能保证 100% 所有歌都能播；VIP/版权下架或无公开音源的曲目仍可能失败。";
 
