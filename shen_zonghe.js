@@ -5185,8 +5185,36 @@ module.exports = {
   }
   function queryOf(item){ return [item.title, item.artist].filter(Boolean).join(" "); }
 
+  async function baseSearchFiltered(query, page, keys){
+    var tasks = keys.map(function(k){
+      var mod = (typeof NP !== "undefined") ? NP[k] : null;
+      if (!mod || typeof mod.search !== "function") return Promise.resolve({ isEnd: true, data: [] });
+      return Promise.resolve(mod.search(query, page || 1, 30)).then(function(r){
+        var arr = ((r && r.data) || []).filter(Boolean);
+        arr.forEach(function(it){
+          var raw = String(it.id || it.lxId || "");
+          if (raw && raw.indexOf("|") < 0) it.id = k + "|" + raw;
+          it.platform = PLAT; it.lxSource = k; it.source = k; it.sourceId = raw;
+        });
+        return { isEnd: r ? !!r.isEnd : true, data: arr };
+      }).catch(function(){ return { isEnd: true, data: [] }; });
+    });
+    var rs = await Promise.all(tasks);
+    var all = [], ended = true;
+    rs.forEach(function(r){ if (!r.isEnd) ended = false; all = all.concat(r.data || []); });
+    try {
+      if (typeof aggDedupList === "function") all = aggDedupList(all);
+      if (typeof aggExactFirst === "function") all = aggExactFirst(all, query);
+      if (typeof rkSort === "function") all = rkSort(all, query);
+    } catch(e) {}
+    return { isEnd: ended, data: all };
+  }
+
   async function baseFallback(item, quality){
-    var r = await baseSearch(queryOf(item), 1, "music");
+    var enabled = __getEnabledSourceKeys();
+    var bk = __baseKeysAllowed(enabled);
+    if (enabled && !bk.length) throw new Error("基础源已关闭");
+    var r = enabled === null ? await baseSearch(queryOf(item), 1, "music") : await baseSearchFiltered(queryOf(item), 1, bk);
     var cand = pickCand(r && r.data, item);
     if (!cand) throw new Error("其他平台没匹配到");
     return await baseMedia(cand, quality);
@@ -5195,48 +5223,68 @@ module.exports = {
   module.exports.search = async function(query, page, type){
     if (type && type !== "music" && type !== "lyric") return baseSearch(query, page, type);
     if (type === "lyric") return baseSearch(query, page, type);
-    var rs = await Promise.allSettled([
-      baseSearch(query, page, "music"),
-      gbSearch(query, page || 1),
-      s5Search(query, page || 1)
-    ]);
-    var base = rs[0].status === "fulfilled" && rs[0].value ? rs[0].value : { isEnd: true, data: [] };
-    var gb = rs[1].status === "fulfilled" && rs[1].value ? rs[1].value : { isEnd: true, data: [] };
-    var s5 = rs[2].status === "fulfilled" && rs[2].value ? rs[2].value : { isEnd: true, data: [] };
+    var enabled = __getEnabledSourceKeys();
+    if (enabled && enabled.length === 0) return { isEnd: true, data: [] };
+    var bk = __baseKeysAllowed(enabled);
+    var tasks = [];
+    if (enabled === null) tasks.push(baseSearch(query, page, "music"));
+    else if (bk.length > 0) tasks.push(baseSearchFiltered(query, page, bk));
+    if (!enabled || enabled.indexOf("gb") >= 0) tasks.push(gbSearch(query, page || 1));
+    if (!enabled || enabled.indexOf("5s") >= 0) tasks.push(s5Search(query, page || 1));
+    if (!tasks.length) return { isEnd: true, data: [] };
+    var rs = await Promise.allSettled(tasks);
+    var all = [], ended = true;
+    rs.forEach(function(r){
+      if (r.status === "fulfilled" && r.value) {
+        if (!r.value.isEnd) ended = false;
+        (r.value.data || []).forEach(function(x){ if (x) all.push(x); });
+      }
+    });
     var seen = {}, out = [];
-    base.data.concat(gb.data, s5.data).forEach(function(it){
+    all.forEach(function(it){
       if (!it) return;
       it.platform = PLAT;
+      __tagItem(it);
       var k = norm(it.title) + "|" + norm(it.artist);
       if (!seen[k]) { seen[k] = 1; out.push(it); }
     });
-    return { isEnd: !!base.isEnd && !!gb.isEnd && !!s5.isEnd, data: out.slice(0, 80) };
+    return { isEnd: ended, data: out.slice(0, 80) };
   };
 
   module.exports.getMediaSource = async function(item, quality){
     item = item || {};
     var src = String(item.source || item.lxSource || "").toLowerCase();
+    var enabled = __getEnabledSourceKeys();
+    var bk = __baseKeysAllowed(enabled);
     if (src === "gb") {
       try { return await gbResolve(item, quality); }
       catch(e) {
-        try { return await baseFallback(item, quality); } catch(_) {}
-        try { var r5 = await s5Search(queryOf(item), 1); var c5 = pickCand(r5.data, item); if (c5) return await s5Resolve(c5, quality); } catch(_) {}
+        if (!enabled || bk.length) { try { return await baseFallback(item, quality); } catch(_) {} }
+        if (!enabled || enabled.indexOf("5s") >= 0) {
+          try { var r5 = await s5Search(queryOf(item), 1); var c5 = pickCand(r5.data, item); if (c5) return await s5Resolve(c5, quality); } catch(_) {}
+        }
         throw e;
       }
     }
     if (src === "5s") {
       try { return await s5Resolve(item, quality); }
       catch(e) {
-        try { return await baseFallback(item, quality); } catch(_) {}
-        try { var r2 = await gbSearch(queryOf(item), 1); var c2 = pickCand(r2.data, item); if (c2) return await gbResolve(c2, quality); } catch(_) {}
+        if (!enabled || bk.length) { try { return await baseFallback(item, quality); } catch(_) {} }
+        if (!enabled || enabled.indexOf("gb") >= 0) {
+          try { var r2 = await gbSearch(queryOf(item), 1); var c2 = pickCand(r2.data, item); if (c2) return await gbResolve(c2, quality); } catch(_) {}
+        }
         throw e;
       }
     }
-    try { return await baseMedia(item, quality); }
+    try { return await __withBaseKeys(bk, function(){ return baseMedia(item, quality); }); }
     catch(e) {
       var q = queryOf(item);
-      try { var rg = await gbSearch(q, 1); var cg = pickCand(rg.data, item); if (cg) return await gbResolve(cg, quality); } catch(_) {}
-      try { var r5b = await s5Search(q, 1); var c5b = pickCand(r5b.data, item); if (c5b) return await s5Resolve(c5b, quality); } catch(_) {}
+      if (!enabled || enabled.indexOf("gb") >= 0) {
+        try { var rg = await gbSearch(q, 1); var cg = pickCand(rg.data, item); if (cg) return await gbResolve(cg, quality); } catch(_) {}
+      }
+      if (!enabled || enabled.indexOf("5s") >= 0) {
+        try { var r5b = await s5Search(q, 1); var c5b = pickCand(r5b.data, item); if (c5b) return await s5Resolve(c5b, quality); } catch(_) {}
+      }
       throw e;
     }
   };
@@ -5444,16 +5492,21 @@ var _0xod8='jsjiami.com.v7';'use strict';const _0x448874=_0x42e4;(function(_0x32
   function queryOf(item){ return [item.title, item.artist].filter(Boolean).join(" "); }
 
   async function fallbackPrev(item, quality){
+    var enabled = __getEnabledSourceKeys();
+    var prevKeys = ["kw","tx","wy","kg","mg","gb","5s"];
+    if (enabled && !enabled.some(function(k){ return prevKeys.indexOf(k) >= 0; })) throw new Error("前级源已关闭");
     var r = await prevSearch2(queryOf(item), 1, "music");
     var cand = pickCand(r && r.data, item);
     if (!cand) throw new Error("其他源没匹配到");
     return await prevMedia2(cand, quality);
   }
   async function fallbackExtra(item, quality, skip){
+    var enabled = __getEnabledSourceKeys();
     var q = queryOf(item);
     var list = [["bl", blSearch, blResolve], ["qs", qsSearch, qsResolve], ["me", meSearch, meResolve]];
     for (var i=0;i<list.length;i++){
       var key=list[i][0]; if(key===skip) continue;
+      if (enabled && enabled.indexOf(key) < 0) continue;
       try {
         var r = await list[i][1](q, 1);
         var cand = pickCand(r && r.data, item);
@@ -5465,12 +5518,16 @@ var _0xod8='jsjiami.com.v7';'use strict';const _0x448874=_0x42e4;(function(_0x32
 
   module.exports.search = async function(query, page, type){
     if (type && type !== "music") return prevSearch2(query, page, type);
-    var rs = await Promise.allSettled([
-      prevSearch2(query, page, "music"),
-      blSearch(query, page || 1).catch(function(e){ console.warn("bl search", e && e.message); return { isEnd: true, data: [] }; }),
-      qsSearch(query, page || 1).catch(function(e){ console.warn("qs search", e && e.message); return { isEnd: true, data: [] }; }),
-      meSearch(query, page || 1).catch(function(e){ console.warn("me search", e && e.message); return { isEnd: true, data: [] }; })
-    ]);
+    var enabled = __getEnabledSourceKeys();
+    if (enabled && enabled.length === 0) return { isEnd: true, data: [] };
+    var prevKeys = ["kw","tx","wy","kg","mg","gb","5s"];
+    var tasks = [];
+    if (!enabled || enabled.some(function(k){ return prevKeys.indexOf(k) >= 0; })) tasks.push(prevSearch2(query, page, "music"));
+    if (!enabled || enabled.indexOf("bl") >= 0) tasks.push(blSearch(query, page || 1).catch(function(e){ console.warn("bl search", e && e.message); return { isEnd: true, data: [] }; }));
+    if (!enabled || enabled.indexOf("qs") >= 0) tasks.push(qsSearch(query, page || 1).catch(function(e){ console.warn("qs search", e && e.message); return { isEnd: true, data: [] }; }));
+    if (!enabled || enabled.indexOf("me") >= 0) tasks.push(meSearch(query, page || 1).catch(function(e){ console.warn("me search", e && e.message); return { isEnd: true, data: [] }; }));
+    if (!tasks.length) return { isEnd: true, data: [] };
+    var rs = await Promise.allSettled(tasks);
     var all = [];
     var ended = true;
     for (var i=0;i<rs.length;i++){
@@ -5481,6 +5538,7 @@ var _0xod8='jsjiami.com.v7';'use strict';const _0x448874=_0x42e4;(function(_0x32
     var seen = {}, out = [];
     all.forEach(function(item){
       item.platform = PLAT;
+      __tagItem(item);
       var k = norm(item.title) + "|" + norm(item.artist);
       if (!seen[k]) { seen[k] = 1; out.push(item); }
     });
@@ -5521,3 +5579,99 @@ var _0xod8='jsjiami.com.v7';'use strict';const _0x448874=_0x42e4;(function(_0x32
   module.exports.version = "2.0.0";
   module.exports.description = "神·超级综合音源（10源聚合）\n\n聚合 酷我·QQ·网易云·酷狗·咪咕·歌曲宝·5sing·哔哩哔哩·开心汽水·猫耳FM，共 10 个源。\n搜索混排去重；播放失败自动跨源按歌名/歌手匹配兜底。\n\n说明：只抓公开可访问的搜索结果，不能保证 100% 所有歌都能播；VIP/版权下架或无公开音源的曲目仍可能失败。";
 })();
+
+
+/* ===== 来源开关 + 来源标签（v2.1.0） ===== */
+var __SOURCE_DEFS = {
+  kw: {label:"酷我", aliases:["酷我","kw","kuwo"]},
+  tx: {label:"QQ音乐", aliases:["qq音乐","qq","腾讯音乐","tx"]},
+  wy: {label:"网易云", aliases:["网易云","网易云音乐","网易","wy","netease"]},
+  kg: {label:"酷狗", aliases:["酷狗","酷狗音乐","kg","kugou"]},
+  mg: {label:"咪咕", aliases:["咪咕","咪咕音乐","mg","migu"]},
+  gb: {label:"歌曲宝", aliases:["歌曲宝","gequbao","gb"]},
+  "5s": {label:"5sing", aliases:["5sing","5sing音乐","5s"]},
+  bl: {label:"哔哩哔哩", aliases:["哔哩哔哩","b站","bilibili","bl"]},
+  qs: {label:"开心汽水", aliases:["开心汽水","汽水","汽水音乐","qs","qishui"]},
+  me: {label:"猫耳FM", aliases:["猫耳fm","猫耳","missevan","me"]}
+};
+function __normSourceToken(s){
+  return String(s||"").toLowerCase().replace(/\s+/g,"").replace(/[（(].*?[）)]/g,"");
+}
+function __getEnabledSourceKeys(){
+  var raw = "";
+  try {
+    if (typeof env !== "undefined" && env && typeof env.getUserVariables === "function") {
+      var uv = env.getUserVariables() || {};
+      raw = String(uv.enabled_sources != null ? uv.enabled_sources : (uv.enabledSources != null ? uv.enabledSources : "")).trim();
+    }
+  } catch(e) {}
+  if (!raw) return null;
+  var plain = __normSourceToken(raw);
+  if (/^(关闭|全关|停用|关|off|none|no|false|0)$/.test(plain)) return [];
+  var tokens = plain.split(/[,，、;；|/]+/).filter(Boolean);
+  var set = {};
+  tokens.forEach(function(tok){
+    if (!tok) return;
+    var hit = false;
+    for (var k in __SOURCE_DEFS) {
+      var aliases = __SOURCE_DEFS[k].aliases;
+      for (var i=0;i<aliases.length;i++) {
+        var a = __normSourceToken(aliases[i]);
+        if (a && (tok === a || tok.indexOf(a) >= 0 || a.indexOf(tok) >= 0 && tok.length >= 2)) { set[k] = true; hit = true; break; }
+      }
+      if (hit) break;
+    }
+  });
+  var keys = Object.keys(set);
+  return keys.length ? keys : null;
+}
+function __baseKeysAllowed(enabled){
+  if (enabled === null) return null;
+  var base = ["kw","tx","wy","kg","mg"];
+  return enabled.filter(function(k){ return base.indexOf(k) >= 0; });
+}
+var __lastBaseFilterSig = "__init__";
+function __withBaseKeys(keys, fn){
+  var sig = keys === null ? "all" : keys.slice().sort().join(",");
+  try {
+    if (typeof SEARCH_CACHE !== "undefined" && __lastBaseFilterSig !== sig) {
+      SEARCH_CACHE = {};
+      if (typeof SEARCH_ORDER !== "undefined") SEARCH_ORDER.length = 0;
+      if (typeof SEARCH_INFLIGHT !== "undefined") SEARCH_INFLIGHT = {};
+      __lastBaseFilterSig = sig;
+    }
+  } catch(e) {}
+  if (keys === null || typeof AGG_KEYS === "undefined") return fn();
+  var oldA = AGG_KEYS.slice();
+  var oldX = (typeof X_KEYS !== "undefined") ? X_KEYS.slice() : null;
+  var next = keys.slice();
+  try {
+    AGG_KEYS.length = 0; next.forEach(function(k){ AGG_KEYS.push(k); });
+    if (oldX) { X_KEYS.length = 0; next.forEach(function(k){ X_KEYS.push(k); }); }
+    return fn();
+  } finally {
+    AGG_KEYS.length = 0; oldA.forEach(function(k){ AGG_KEYS.push(k); });
+    if (oldX) { X_KEYS.length = 0; oldX.forEach(function(k){ X_KEYS.push(k); }); }
+  }
+}
+function __tagItem(item){
+  if (!item) return item;
+  var src = String(item.source || item.lxSource || "").toLowerCase();
+  var def = __SOURCE_DEFS[src];
+  if (!def) return item;
+  var tag = "[" + def.label + "]";
+  var alb = String(item.album || "");
+  if (alb.indexOf(tag) !== 0) item.album = tag + (alb ? " " + alb : "");
+  item.sourceLabel = def.label;
+  return item;
+}
+module.exports.userVariables = [
+  {
+    key: "enabled_sources",
+    name: "启用音源开关",
+    hint: "留空=全部10源；只搜一个就填名字（如 酷我）；多个用逗号；填 关闭=全部停用不联网。可选：酷我,QQ音乐,网易云,酷狗,咪咕,歌曲宝,5sing,哔哩哔哩,开心汽水,猫耳FM"
+  }
+];
+module.exports.version = "2.1.0";
+module.exports.description = "神·超级综合音源（10源聚合 v2.1.0）\n\n聚合 酷我·QQ音乐·网易云·酷狗·咪咕·歌曲宝·5sing·哔哩哔哩·开心汽水·猫耳FM。\n每条结果的专辑列前缀会写出来源（如 [酷我]、[哔哩哔哩]）。\n\n来源开关：在插件变量设置里的「启用音源开关」留空=全部；填单个来源名只搜该源；逗号分隔可多选；填 关闭 全部停用不占资源。\n\n说明：只抓公开可访问的搜索结果，不能保证 100% 所有歌都能播；VIP/版权下架或无公开音源的曲目仍可能失败。";
+
