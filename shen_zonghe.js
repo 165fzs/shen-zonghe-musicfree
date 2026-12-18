@@ -5659,10 +5659,10 @@ function __tagItem(item){
   var src = String(item.source || item.lxSource || "").toLowerCase();
   var def = __SOURCE_DEFS[src];
   if (!def) return item;
-  var tag = "[" + def.label + "]";
-  var alb = String(item.album || "");
-  if (alb.indexOf(tag) !== 0) item.album = tag + (alb ? " " + alb : "");
-  item.sourceLabel = def.label;
+  var tag = "神·" + def.label;
+  var alb = String(item.album || "").replace(/^\[[^\]]+\]\s*/, "").replace(/^神·[^·]+?\s*·\s*/, "");
+  if (alb.indexOf(tag) !== 0) item.album = tag + (alb ? " · " + alb : "");
+  item.sourceLabel = tag;
   return item;
 }
 module.exports.userVariables = [
@@ -5672,6 +5672,6 @@ module.exports.userVariables = [
     hint: "留空=全部10源；只搜一个就填名字（如 酷我）；多个用逗号；填 关闭=全部停用不联网。可选：酷我,QQ音乐,网易云,酷狗,咪咕,歌曲宝,5sing,哔哩哔哩,开心汽水,猫耳FM"
   }
 ];
-module.exports.version = "2.1.0";
-module.exports.description = "神·超级综合音源（10源聚合 v2.1.0）\n\n聚合 酷我·QQ音乐·网易云·酷狗·咪咕·歌曲宝·5sing·哔哩哔哩·开心汽水·猫耳FM。\n每条结果的专辑列前缀会写出来源（如 [酷我]、[哔哩哔哩]）。\n\n来源开关：在插件变量设置里的「启用音源开关」留空=全部；填单个来源名只搜该源；逗号分隔可多选；填 关闭 全部停用不占资源。\n\n说明：只抓公开可访问的搜索结果，不能保证 100% 所有歌都能播；VIP/版权下架或无公开音源的曲目仍可能失败。";
+module.exports.version = "2.1.1";
+module.exports.description = "神·超级综合音源（10源聚合 v2.1.1）\n\n聚合 酷我·QQ音乐·网易云·酷狗·咪咕·歌曲宝·5sing·哔哩哔哩·开心汽水·猫耳FM。\n每条结果的专辑列前缀会写出来源（如 神·酷我、神·网易云、神·哔哩哔哩）。\n\n来源开关：在插件变量设置里的「启用音源开关」留空=全部；填单个来源名只搜该源；逗号分隔可多选；填 关闭 全部停用不占资源。\n\n说明：只抓公开可访问的搜索结果，不能保证 100% 所有歌都能播；VIP/版权下架或无公开音源的曲目仍可能失败。";
 
